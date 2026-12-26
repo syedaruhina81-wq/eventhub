@@ -30,10 +30,11 @@ cd eventhub
 ### 2. Install dependencies
 
 ```bash
+npm install
 npm run setup
 ```
 
-This installs npm packages in both `/backend` and `/frontend`.
+The first command installs the root tools (Playwright, concurrently); the second installs packages in both `/backend` and `/frontend`.
 
 ### 3. Create the MySQL database
 
@@ -56,6 +57,7 @@ DATABASE_URL="mysql://root:your_password@localhost:3306/eventhub"
 PORT=3001
 NODE_ENV=development
 CORS_ORIGIN=http://localhost:3000
+JWT_SECRET=your_jwt_secret_here
 ```
 
 **Frontend** — create `/frontend/.env.local`:
@@ -78,7 +80,9 @@ npm run db:push
 npm run seed
 ```
 
-Inserts 10 sample events across 5 categories and 5 Indian cities.
+Creates or updates the test users and 3 static events (a conference, a concert and a festival).
+
+> **Warning:** seeding also deletes all user-created events in the database, along with their bookings.
 
 ### 7. Start both servers
 
@@ -100,7 +104,7 @@ npm run dev
 |---|---|
 | `npm run dev` | Start frontend + backend concurrently |
 | `npm run setup` | Install npm deps in both `/backend` and `/frontend` |
-| `npm run seed` | Insert 10 sample events into the database |
+| `npm run seed` | Upsert test users and 3 static events; deletes all user-created events |
 | `npm run migrate` | Run `prisma migrate dev` (interactive, creates migration files) |
 | `npm run db:push` | Push schema to DB without migration files (non-interactive) |
 | `npm run build` | Build the Next.js frontend for production |
@@ -116,6 +120,16 @@ Base URL: `http://localhost:3001`
 | Method | Endpoint | Description |
 |---|---|---|
 | `GET` | `/api/health` | Returns API status + DB connection status |
+
+### Auth
+
+| Method | Endpoint | Description |
+|---|---|---|
+| `POST` | `/api/auth/register` | Create an account; returns a JWT |
+| `POST` | `/api/auth/login` | Log in; returns a JWT (valid for 7 days) |
+| `GET` | `/api/auth/me` | Get the current user (requires token) |
+
+All event and booking endpoints require an `Authorization: Bearer <token>` header. Users see static events plus their own events and bookings.
 
 ### Events
 
@@ -133,7 +147,7 @@ Base URL: `http://localhost:3001`
 |---|---|---|
 | `category` | string | Filter by category (Conference, Concert, Sports, Workshop, Festival) |
 | `city` | string | Filter by city |
-| `search` | string | Full-text search on title, description, venue |
+| `search` | string | Substring search on title, description, venue |
 | `page` | number | Page number (default: 1) |
 | `limit` | number | Items per page (default: 10) |
 
@@ -158,9 +172,10 @@ Base URL: `http://localhost:3001`
 |---|---|---|
 | `GET` | `/api/bookings` | List bookings (paginated, filterable by status) |
 | `GET` | `/api/bookings/:id` | Get booking by ID |
-| `GET` | `/api/bookings/ref/:ref` | Get booking by reference code (e.g. `EVT-A3B2C1`) |
-| `POST` | `/api/bookings` | Create a booking (atomically decrements seats) |
-| `DELETE` | `/api/bookings/:id` | Cancel a booking (atomically restores seats) |
+| `GET` | `/api/bookings/ref/:ref` | Get booking by reference code (e.g. `W-A3B2C1`) |
+| `POST` | `/api/bookings` | Create a booking (reduces the seats available to you) |
+| `DELETE` | `/api/bookings` | Clear all of your bookings |
+| `DELETE` | `/api/bookings/:id` | Cancel a booking (restores its seats) |
 
 **POST `/api/bookings` body:**
 ```json
@@ -173,7 +188,7 @@ Base URL: `http://localhost:3001`
 }
 ```
 
-**Response includes** a unique `bookingRef` (format: `EVT-XXXXXX`), `totalPrice`, and `status: "confirmed"`.
+**Response includes** a unique `bookingRef` (format: `<first letter of event title>-XXXXXX`, e.g. `W-A3B2C1`), `totalPrice`, and `status: "confirmed"`.
 
 ---
 
@@ -190,8 +205,8 @@ eventhub/
 │   ├── .env                  ← Environment variables (not committed)
 │   ├── .env.example          ← Template for .env
 │   ├── prisma/
-│   │   ├── schema.prisma     ← Event + Booking Prisma models
-│   │   └── seed.js           ← 10 sample events seeder
+│   │   ├── schema.prisma     ← User, Event + Booking Prisma models
+│   │   └── seed.js           ← Static events + test users seeder
 │   └── src/
 │       ├── config/
 │       │   ├── database.js   ← Prisma client singleton
@@ -213,7 +228,7 @@ eventhub/
 │       │   ├── eventService.js
 │       │   └── bookingService.js
 │       ├── utils/
-│       │   └── errors.js     ← NotFoundError, InsufficientSeatsError, ValidationError
+│       │   └── errors.js     ← NotFoundError, InsufficientSeatsError, ValidationError, ForbiddenError
 │       └── validators/       ← express-validator middleware
 │           ├── eventValidator.js
 │           └── bookingValidator.js
@@ -230,7 +245,7 @@ eventhub/
     │   │   └── [id]/page.tsx ← Booking detail + cancel
     │   └── admin/
     │       ├── events/page.tsx   ← Admin: create/edit/delete events
-    │       └── bookings/page.tsx ← Admin: view/cancel all bookings
+    │       └── bookings/page.tsx ← Admin: view/cancel the user's own bookings
     ├── components/
     │   ├── ui/               ← Reusable primitives
     │   │   ├── Button.jsx    ← 5 variants, 3 sizes, loading state
@@ -260,7 +275,7 @@ eventhub/
     │   │   ├── useEvents.ts
     │   │   ├── useBookings.ts
     │   │   └── useDebounce.js
-    │   └── providers.jsx     ← React Query + Toast providers
+    │   └── providers.jsx     ← Auth, React Query + Toast providers
     └── types/
         └── index.ts          ← Shared TypeScript interfaces
 ```
@@ -269,18 +284,13 @@ eventhub/
 
 ## Playwright Test Selectors
 
-All key UI elements have `data-testid` attributes for Playwright automation:
+Many key UI elements have `data-testid` attributes for Playwright automation:
 
 | `data-testid` | Element |
 |---|---|
 | `event-card` | Each event card in listings |
 | `book-now-btn` | "Book Now" link on event card |
-| `quantity-input` | Ticket quantity display in booking form |
-| `customer-name` | Full name input field |
 | `customer-email` | Email input field |
-| `customer-phone` | Phone number input field |
-| `confirm-booking-btn` | Submit booking button |
-| `booking-ref` | Booking reference shown on confirmation |
 | `booking-card` | Each booking card in my bookings list |
 | `cancel-booking-btn` | Cancel booking button |
 | `confirm-dialog-yes` | Confirm button in any confirmation dialog |
@@ -293,12 +303,22 @@ All key UI elements have `data-testid` attributes for Playwright automation:
 | `nav-events` | Navbar "Events" link |
 | `nav-bookings` | Navbar "My Bookings" link |
 
+These elements have no `data-testid`; use the locator shown:
+
+| Element | Locator |
+|---|---|
+| Ticket quantity display | `page.locator('#ticket-count')` |
+| Full name input | `page.getByLabel('Full Name')` |
+| Phone number input | `page.getByLabel('Phone Number')` |
+| Submit booking button | `page.getByRole('button', { name: 'Confirm Booking' })` |
+| Booking reference | `page.locator('.booking-ref')` |
+
 **Example Playwright usage:**
 ```javascript
-await page.click('[data-testid="book-now-btn"]');
-await page.fill('[data-testid="customer-name"]', 'Rahul Shetty');
-await page.fill('[data-testid="customer-email"]', 'rahul@test.com');
-await page.fill('[data-testid="customer-phone"]', '9876543210');
-await page.click('[data-testid="confirm-booking-btn"]');
-await expect(page.locator('[data-testid="booking-ref"]')).toBeVisible();
+await page.getByTestId('book-now-btn').first().click();
+await page.getByLabel('Full Name').fill('Rahul Shetty');
+await page.getByTestId('customer-email').fill('rahul@test.com');
+await page.getByLabel('Phone Number').fill('9876543210');
+await page.getByRole('button', { name: 'Confirm Booking' }).click();
+await expect(page.locator('.booking-ref')).toBeVisible();
 ```

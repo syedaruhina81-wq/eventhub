@@ -11,7 +11,7 @@ export default function Footer() {
           <div>
             <h3 className="text-white font-bold text-sm mb-3">Rahul Shetty Academy</h3>
             <p className="text-xs leading-relaxed">
-              India's leading QA automation training academy — empowering engineers to build real-world testing skills.
+              India&apos;s leading QA automation training academy — empowering engineers to build real-world testing skills.
             </p>
           </div>
 

@@ -20,7 +20,7 @@ export const bookingsApi = {
     apiClient.post<ApiResponse<Booking>>('/bookings', payload),
 
   cancel: (id: number) =>
-    apiClient.patch<ApiResponse<Booking>>(`/bookings/${id}/cancel`, {}),
+    apiClient.delete<ApiResponse<null>>(`/bookings/${id}`),
 
   clearAll: () =>
     apiClient.delete<ApiResponse<null>>('/bookings'),

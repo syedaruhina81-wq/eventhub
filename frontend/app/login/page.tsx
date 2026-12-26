@@ -226,7 +226,7 @@ export default function LoginPage() {
 
               {demoWarning && (
                 <div className="rounded-lg bg-amber-50 border border-amber-300 px-4 py-3 text-sm text-amber-800 leading-relaxed">
-                  <p className="font-semibold mb-1">⚠️ Looks like you're using sample test credentials!</p>
+                  <p className="font-semibold mb-1">⚠️ Looks like you&apos;re using sample test credentials!</p>
                   <p>
                     Looks like you are directly running tests without changing credentials.{' '}
                     <Link href="/register" className="font-semibold underline hover:text-amber-900">
